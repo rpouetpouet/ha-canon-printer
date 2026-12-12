@@ -42,6 +42,7 @@ from .const import (
     DEFAULT_RUI_ENABLED,
     DEFAULT_RUI_SYSTEM_MANAGER_ID,
     DEFAULT_UPDATE_INTERVAL,
+    FIRST_REFRESH_TIMEOUT_S,
     DOMAIN,
     NAME_SOURCE_DNS_FQDN,
     NAME_SOURCE_DNS_HOSTNAME,
@@ -427,9 +428,42 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         update_interval=timedelta(seconds=update_interval),
     )
 
-    # Fetch initial data (non-blocking, allows offline printers to complete setup)
-    # This prevents blocking Home Assistant boot when printer is unreachable
-    await coordinator.async_refresh()
+    # Premiere lecture : elle ne doit PAS bloquer le demarrage.
+    # Mesure du 12/12/2026 : ~26 s entre le debut du setup et la fin de la
+    # plateforme « sensor » (HA : « Setup of sensor platform canon_printer is
+    # taking over 10 seconds »). La cause n'est pas SNMP : le premier poll lit
+    # d'abord l'IU distante (7 pages espacees de 2 s a cause du limiteur de
+    # l'imprimante), puis les timeouts SNMP quand la Canon est en veille
+    # profonde. Avec un cache, les entites ont deja de quoi s'afficher : on
+    # les amorce avec le dernier etat connu et la premiere lecture part en
+    # tache de fond. Sans cache, l'identite (numero de serie) est inconnue :
+    # on garde une lecture bloquante, mais bornee.
+    amorce = build_offline_data(
+        cached_data,
+        "demarrage : premiere lecture en cours",
+        extra={"rui": _cached_rui} if _cached_rui else None,
+    )
+    if amorce is not None and (amorce.get("info") or {}).get("serial_number"):
+        coordinator.data = amorce
+        hass.async_create_background_task(
+            coordinator.async_refresh(),
+            f"canon_printer premiere lecture {entry.data[CONF_HOST]}",
+        )
+        _LOGGER.debug(
+            "Premiere lecture en tache de fond (%s) : entites amorcees avec le cache",
+            entry.data[CONF_HOST],
+        )
+    else:
+        try:
+            await asyncio.wait_for(
+                coordinator.async_refresh(), timeout=FIRST_REFRESH_TIMEOUT_S
+            )
+        except asyncio.TimeoutError:
+            _LOGGER.warning(
+                "Premiere lecture de %s interrompue apres %d s (imprimante en veille ?)",
+                entry.data[CONF_HOST],
+                FIRST_REFRESH_TIMEOUT_S,
+            )
 
     # Aucune donnee du tout (imprimante muette ET aucun cache) : le numero de
     # serie — identite de l'appareil et de ses entites — n'est pas connu. Creer

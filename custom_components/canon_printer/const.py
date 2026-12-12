@@ -219,3 +219,7 @@ PRINTER_MANUFACTURERS = [
     "Sharp",
     "Xerox",
 ]
+
+#: Borne de la toute premiere lecture quand aucun cache ne permet d'amorcer
+#: les entites (identite inconnue). Au-dela, Home Assistant reessaiera.
+FIRST_REFRESH_TIMEOUT_S: Final = 20
