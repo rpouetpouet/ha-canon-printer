@@ -130,8 +130,8 @@ def build_device_info(data: dict[str, Any] | None, entry: ConfigEntry) -> Device
     )
 
     if info.get("serial_number"):
-        device_info["serial_number"] = info["serial_number"]
+        device_info.serial_number = info["serial_number"]
     if data.get("web_interface_available"):
-        device_info["configuration_url"] = f"http://{host}"
+        device_info.configuration_url = f"http://{host}"
 
     return device_info

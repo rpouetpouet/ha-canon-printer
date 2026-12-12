@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import dataclasses
 import types
 from pathlib import Path
 
@@ -32,9 +33,22 @@ def _install_homeassistant_stubs() -> None:
     const = types.ModuleType("homeassistant.const")
     const.CONF_HOST = "host"  # type: ignore[attr-defined]
 
+    # `DeviceInfo` est une DATACLASS depuis Home Assistant 2024.8 : les accès
+    # par cle (``device_info["serial_number"]``) sont dépréciés et cesseront de
+    # fonctionner en 2027.12. Le bouchon doit donc se comporter comme la vraie
+    # classe — un simple ``dict`` masquait exactement ce que HA signale.
+    @dataclasses.dataclass
+    class DeviceInfo:  # noqa: D101 - bouchon de type
+        identifiers: set
+        name: str | None = None
+        manufacturer: str | None = None
+        model: str | None = None
+        serial_number: str | None = None
+        configuration_url: str | None = None
+
     helpers = types.ModuleType("homeassistant.helpers")
     entity = types.ModuleType("homeassistant.helpers.entity")
-    entity.DeviceInfo = dict  # type: ignore[attr-defined]
+    entity.DeviceInfo = DeviceInfo  # type: ignore[attr-defined]
 
     ha.config_entries = config_entries  # type: ignore[attr-defined]
     ha.const = const  # type: ignore[attr-defined]
@@ -137,14 +151,14 @@ def test_build_device_info_identifier_is_stable():
         "device_name": None,
     }
     device_info = identity.build_device_info(full, entry)
-    assert device_info["identifiers"] == {("canon_printer", "45V26267")}, device_info
-    assert device_info["serial_number"] == "45V26267"
+    assert device_info.identifiers == {("canon_printer", "45V26267")}, device_info
+    assert device_info.serial_number == "45V26267"
 
     # Meme entree, poll sans numero de serie : identifiant DIFFERENT interdit.
     silent = {"info": {"description": "Canon MF660C Series"}}
     device_info_silent = identity.build_device_info(silent, entry)
-    assert device_info_silent["identifiers"] == {("canon_printer", "entry-0001")}
-    for identifier in device_info_silent["identifiers"]:
+    assert device_info_silent.identifiers == {("canon_printer", "entry-0001")}
+    for identifier in device_info_silent.identifiers:
         assert "192.168.42.27" not in str(identifier)
 
 
